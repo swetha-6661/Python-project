@@ -1,0 +1,341 @@
+import tkinter as tk
+from tkinter import messagebox
+from PIL import Image, ImageTk, ImageSequence
+import pygame
+import cv2
+import threading
+
+def postfix_expression_to_assembly_code(expression):
+    operands = []
+    assembly_code = []
+    stack_state = []  # To keep track of the stack states
+    storage_counter = 0
+    for operator in expression:
+        if operator.isalpha():
+            operands.append(operator)
+        elif operator in ['+', '-', '*', '/']:
+            if len(operands) < 2:
+                raise ValueError("Invalid postfix expression")
+            operand2 = operands.pop()
+            operand1 = operands.pop()
+            temp = f'${storage_counter}'
+            if operator == '+':
+                assembly_code.append(f'L {operand1}')
+                assembly_code.append(f'A {operand2}')
+            elif operator == '-':
+                assembly_code.append(f'L {operand1}')
+                assembly_code.append(f'S {operand2}')
+            elif operator == '*':
+                assembly_code.append(f'L {operand1}')
+                assembly_code.append(f'M {operand2}')
+            elif operator == '/':
+                assembly_code.append(f'L {operand1}')
+                assembly_code.append(f'D {operand2}')
+            assembly_code.append(f'ST {temp}')
+            storage_counter += 1
+            operands.append(temp)
+        stack_state.append(list(operands))  # Append current stack state
+    return assembly_code, stack_state
+
+def run_conversion():
+    expression = entry.get()
+    try:
+        assembly_code, stack_state = postfix_expression_to_assembly_code(expression)
+        global current_stack_state
+        current_stack_state = stack_state  # Store the stack state globally
+        result_text.delete('1.0', tk.END)  # Clear previous result
+        for i in assembly_code:
+            result_text.insert(tk.END, i + '\n')
+        show_frame(output_frame)
+    except Exception as e:
+        messagebox.showerror("Error", str(e))
+
+def show_stack_popup():
+    stack_popup = tk.Toplevel(root)
+    stack_popup.title("Stack States")
+    stack_popup.geometry("400x600")
+    stack_text = tk.Text(stack_popup, width=40, height=30, font=("arial", 12), bg="lightgrey")
+    stack_text.pack(pady=50, padx=50)
+    for state in current_stack_state:
+        stack_text.insert(tk.END, "Stack: " + str(state) + '\n')
+
+def evaluate_expression():
+    postfix_expr = postfix_entry.get()
+    show_frame(evaluate_result_frame)
+    canvas.delete("all")  # Clear previous drawings
+    canvas.create_image(300, 200, image=stack_photo)  # Redraw stack image
+    try:
+        result = evaluate_postfix(postfix_expr)
+        result_label.config(text=f"Result: {result}")
+        play_sound()
+    except Exception as e:
+        messagebox.showerror("Error", str(e))
+
+def evaluate_postfix(postfix_expr):
+    stack = []
+    draw_stack(stack)
+    root.update()
+
+    for char in postfix_expr:
+        if char.isdigit():
+            stack.append(int(char))
+            operation = f"Pushed {char} to stack"
+        else:
+            if len(stack) < 2:
+                raise ValueError("Invalid postfix expression")
+            operand2 = stack.pop()
+            operand1 = stack.pop()
+            if char == '+':
+                result = operand1 + operand2
+                operation = f"Added {operand1} and {operand2}"
+            elif char == '-':
+                result = operand1 - operand2
+                operation = f"Subtracted {operand2} from {operand1}"
+            elif char == '*':
+                result = operand1 * operand2
+                operation = f"Multiplied {operand1} and {operand2}"
+            elif char == '/':
+                if operand2 == 0:
+                    raise ValueError("Division by zero")
+                result = operand1 / operand2
+                operation = f"Divided {operand1} by {operand2}"
+            stack.append(result)
+
+        play_sound()  # Play sound for each stack operation
+        draw_stack(stack, operation)
+        root.update()
+        root.after(2000)  # Pause for 2000 ms to visualize the step
+
+    if len(stack) != 1:
+        raise ValueError("Invalid postfix expression")
+    return stack.pop()
+
+def draw_stack(stack, operation=""):
+    canvas.delete("all")
+    canvas.create_image(300, 200, image=stack_photo)  # Redraw stack image
+    x0, y0 = 250, 350  # Bottom-left corner of the stack
+    colors = ["lightblue", "lightgreen", "lightcoral", "lightyellow"]  # Different colors for stack elements
+    for i, item in enumerate(stack):
+        x1, y1 = x0 + 150, y0 - 60  # Increased size of stack elements
+        canvas.create_rectangle(x0, y0, x1, y1, fill=colors[i % len(colors)])  # Cycling through colors
+        canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=str(item), font=("Arial", 20))
+        y0 -= 60  # Move up for the next item
+
+    # Center explanation text
+    canvas.create_text(300, 50, text=operation, font=("Arial", 18), fill="black")  # Explanation text
+
+def show_frame(frame):
+    frame.tkraise()
+    frame.place(relwidth=1, relheight=1)  # Set frame dimensions to cover the entire window
+
+def set_frame_background(frame, image_path):
+    # Get screen width and height
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+
+    # Open image using PIL
+    image = Image.open(image_path)
+
+    # Resize image to fit the screen
+    image = image.resize((screen_width, screen_height))
+
+    # Convert image to PhotoImage
+    background_image = ImageTk.PhotoImage(image)
+
+    # Create a label with the image
+    background_label = tk.Label(frame, image=background_image)
+    background_label.place(x=0, y=0, relwidth=1, relheight=1)
+
+    # Store a reference to the image to prevent garbage collection
+    frame.background = background_image
+
+def play_welcome_video(video_path, next_frame):
+    cap = cv2.VideoCapture(video_path)
+    pygame.mixer.init()
+    pygame.mixer.music.load("welcomeaudiofileforwisepresentation.mp3")
+    pygame.mixer.music.play()
+
+    def show_video_frame():
+        ret, frame = cap.read()
+        if ret:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame = cv2.resize(frame, (screen_width, screen_height))
+            img = ImageTk.PhotoImage(image=Image.fromarray(frame))
+            video_label.config(image=img)
+            video_label.image = img
+            video_label.after(10, show_video_frame)
+        else:
+            cap.release()
+            pygame.mixer.music.stop()
+            start_button.place(relx=0.5, rely=0.6, anchor=tk.CENTER)
+            start_button.config(command=lambda: show_frame(next_frame))
+
+    show_video_frame()
+
+def animate_button(button):
+    def on_enter(e):
+        button['background'] = 'yellow'
+
+    def on_leave(e):
+        button['background'] = 'gold'
+
+    button.bind("<Enter>", on_enter)
+    button.bind("<Leave>", on_leave)
+
+def show_output_instructions():
+    instructions = (
+        "L: Load the operand into the register\n"
+        "A: Add the operand from the contents of the register\n"
+        "S: Subtract the operand from the contents of the register\n"
+        "M: Multiply the operand from the contents of the register\n"
+        "D: Divide the operand from the contents of the register\n"
+        "N: Negate the contents of the register\n"
+        "ST: Store the contents of the register in the operand location"
+    )
+    instruction_popup = tk.Toplevel(root)
+    instruction_popup.title("Assembly Instructions")
+    instruction_popup.geometry("600x400")
+    instruction_popup.configure(bg="black")
+    label = tk.Label(instruction_popup, text=instructions, font=("Helvetica", 16), bg="black", fg="white")
+    label.pack(pady=50, padx=50)
+    ok_button = tk.Button(instruction_popup, text="OK", font=("Helvetica", 16), command=instruction_popup.destroy)
+    ok_button.pack(pady=20)
+
+def play_sound():
+    # Play the movement sound
+    pygame.mixer.Sound.play(movement_sound)
+
+# Initialize pygame for sound
+pygame.mixer.init()
+movement_sound = pygame.mixer.Sound("success-1-6297.mp3")  # Load your sound file here
+
+# Create GUI
+root = tk.Tk()
+root.title("Postfix Expression Converter and Evaluator")
+root.attributes('-fullscreen', True)
+
+screen_width = root.winfo_screenwidth()
+screen_height = root.winfo_screenheight()
+
+# Welcome Frame1
+video_frame = tk.Frame(root)
+video_frame.place(relwidth=1, relheight=1)
+
+video_label = tk.Label(video_frame)
+video_label.place(relwidth=1, relheight=1)
+start_button = tk.Button(video_frame, text="BEGIN..", font=("helvetica", 26), bg='lightblue', command=lambda: show_frame(input_frame))
+animate_button(start_button)
+
+# Welcome Frame
+welcome_frame = tk.Frame(root)
+welcome_frame.place(relwidth=1, relheight=1)
+
+set_frame_background(welcome_frame, "Blue Textured Space Landscape Hello World Desktop Wallpaper.png")
+
+welcome_label = tk.Label(welcome_frame, text="WELCOME", font=("Helvetica", 32), bg='lightblue')
+welcome_label.place(relx=0.5, rely=0.3, anchor=tk.CENTER)
+
+postfix_to_assembly_button = tk.Button(welcome_frame, text="Postfix Expression to Assembly Language code", font=("Helvetica", 28), command=lambda: show_frame(input_frame))
+animate_button(postfix_to_assembly_button)
+postfix_to_assembly_button.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
+
+evaluate_postfix_button = tk.Button(welcome_frame, text="Evaluation of Postfix Expression", font=("Helvetica", 28), command=lambda: show_frame(evaluate_input_frame))
+animate_button(evaluate_postfix_button)
+evaluate_postfix_button.place(relx=0.5, rely=0.6, anchor=tk.CENTER)
+
+exit_button_welcome = tk.Button(welcome_frame, text="EXIT", font=("Helvetica", 20), command=root.quit)
+animate_button(exit_button_welcome)
+exit_button_welcome.place(relx=0.5, rely=0.7, anchor=tk.CENTER)
+
+# Input Frame
+input_frame = tk.Frame(root)
+input_frame.place(relwidth=1, relheight=1)
+
+set_frame_background(input_frame, "ROBOPHOTO.png")
+
+input_label = tk.Label(input_frame, text="ENTER THE POSTFIX EXPRESSION:", font=("arial", 30), bg="aqua")
+input_label.place(relx=0.5, rely=0.3, anchor=tk.CENTER)
+entry = tk.Entry(input_frame, font=("arial", 28))
+entry.place(relx=0.5, rely=0.4, anchor=tk.CENTER)
+convert_button = tk.Button(input_frame, text="CONVERT", font=("Helvetica", 20), bg='spring green', command=run_conversion)
+animate_button(convert_button)
+convert_button.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
+
+# Frame for Postfix Expression Evaluation - Input
+evaluate_input_frame = tk.Frame(root)
+evaluate_input_frame.place(relwidth=1, relheight=1)
+
+set_frame_background(evaluate_input_frame, "outputframe.png")
+
+postfix_label = tk.Label(evaluate_input_frame, text="Postfix Expression:", font=("Helvetica", 30), bg="gold")
+postfix_label.place(relx=0.5, rely=0.3, anchor=tk.CENTER)
+
+postfix_entry = tk.Entry(evaluate_input_frame, font=("Helvetica", 24), width=20)
+postfix_entry.place(relx=0.5, rely=0.4, anchor=tk.CENTER)
+
+evaluate_button = tk.Button(evaluate_input_frame, text="Evaluate", font=("Helvetica", 30), command=evaluate_expression)
+evaluate_button.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
+
+# Frame for Postfix Expression Evaluation - Result
+evaluate_result_frame = tk.Frame(root)
+evaluate_result_frame.place(relwidth=1, relheight=1)
+
+set_frame_background(evaluate_result_frame, "inputframe1.png")
+
+result_label = tk.Label(evaluate_result_frame, text="", font=("Helvetica", 24), bg="white")
+result_label.place(relx=0.5, rely=0.2, anchor=tk.CENTER)
+
+canvas = tk.Canvas(evaluate_result_frame, width=600, height=400)
+canvas.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
+
+stack_photo = ImageTk.PhotoImage(Image.open("inputframe1.png"))
+
+exit_button_evaluate_result = tk.Button(evaluate_result_frame, text="EXIT", font=("Helvetica", 28), command=lambda: show_frame(welcome_frame))
+animate_button(exit_button_evaluate_result)
+exit_button_evaluate_result.place(relx=0.5, rely=0.85, anchor=tk.CENTER)
+
+# Output Frame with GIF background
+output_frame = tk.Frame(root)
+output_frame.place(relwidth=1, relheight=1)
+
+gif_image_path = "1109740799-preview.gif"  # Replace with your GIF file path
+gif_image = Image.open(gif_image_path)
+gif_frames = [ImageTk.PhotoImage(frame.resize((screen_width, screen_height))) for frame in ImageSequence.Iterator(gif_image)]
+
+def animate_gif(label, frames, index):
+    frame = frames[index]
+    index += 1
+    if index == len(frames):
+        index = 0
+    label.configure(image=frame)
+    root.after(100, animate_gif, label, frames, index)
+
+background_label = tk.Label(output_frame)
+background_label.place(relx=0, rely=0, relwidth=1, relheight=1)
+animate_gif(background_label, gif_frames, 0)
+
+result_text = tk.Text(output_frame, width=40, height=10, font=("arial", 28), bg="lightblue")
+result_text.place(relx=0.5, rely=0.3, anchor=tk.CENTER)
+
+instructions_button_output = tk.Button(output_frame, text="INSTRUCTIONS", font=("Helvetica", 28), command=show_output_instructions)
+animate_button(instructions_button_output)
+instructions_button_output.place(relx=0.5, rely=0.6, anchor=tk.CENTER)
+
+stack_popup_button = tk.Button(output_frame, text="SHOW STACK", font=("Helvetica", 28), command=show_stack_popup)
+animate_button(stack_popup_button)
+stack_popup_button.place(relx=0.5, rely=0.7, anchor=tk.CENTER)
+
+exit_button_output = tk.Button(output_frame, text="EXIT", font=("Helvetica", 28), command=lambda: show_frame(welcome_frame))
+animate_button(exit_button_output)
+exit_button_output.place(relx=0.5, rely=0.8, anchor=tk.CENTER)
+
+# Raise the welcome frame to the top
+for frame in (video_frame, welcome_frame, input_frame, evaluate_input_frame, evaluate_result_frame, output_frame):
+    frame.lower()
+
+video_thread = threading.Thread(target=play_welcome_video, args=("code generation welcome video.mp4", welcome_frame))
+video_thread.start()
+
+show_frame(video_frame)
+
+root.mainloop()
